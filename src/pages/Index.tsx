@@ -878,41 +878,55 @@ function UploadPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const UPLOAD_URL = func2url["upload-file"];
-  const ACCEPTED = ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const ACCEPTED = ".pdf,.doc,.docx,.odt,.txt";
 
   const uploadFile = useCallback(async (file: File) => {
     const id = crypto.randomUUID();
+
+    // Accept any file type — just warn if not PDF/Word
     setFiles((prev) => [
-      { id, name: file.name, size: file.size, type: file.type, url: "", status: "uploading", progress: 0 },
+      { id, name: file.name, size: file.size, type: file.type || "application/octet-stream", url: "", status: "uploading", progress: 0 },
       ...prev,
     ]);
 
-    // Simulate progress ticks while reading
+    // Progress ticker
     const tick = setInterval(() => {
       setFiles((prev) =>
         prev.map((f) =>
-          f.id === id && f.status === "uploading" && f.progress < 85
-            ? { ...f, progress: f.progress + Math.random() * 18 }
+          f.id === id && f.status === "uploading" && f.progress < 80
+            ? { ...f, progress: f.progress + Math.random() * 12 }
             : f
         )
       );
-    }, 300);
+    }, 400);
 
     try {
+      // Read file as base64
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
+        reader.onerror = () => reject(new Error("Impossibile leggere il file"));
         reader.readAsDataURL(file);
       });
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 120000); // 2 min timeout
 
       const res = await fetch(UPLOAD_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file: base64, name: file.name, type: file.type }),
+        body: JSON.stringify({ file: base64, name: file.name, type: file.type || "application/octet-stream" }),
+        signal: controller.signal,
       });
 
+      clearTimeout(timeout);
       clearInterval(tick);
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Errore server (${res.status})`);
+      }
+
       const data = await res.json();
 
       setFiles((prev) =>
@@ -920,10 +934,11 @@ function UploadPage() {
           f.id === id ? { ...f, url: data.url, status: "done", progress: 100 } : f
         )
       );
-    } catch {
+    } catch (e: unknown) {
       clearInterval(tick);
+      const msg = e instanceof Error ? e.message : "Errore sconosciuto";
       setFiles((prev) =>
-        prev.map((f) => (f.id === id ? { ...f, status: "error", progress: 0 } : f))
+        prev.map((f) => (f.id === id ? { ...f, status: "error", progress: 0, url: msg } : f))
       );
     }
   }, [UPLOAD_URL]);
@@ -1062,7 +1077,9 @@ function UploadPage() {
                   )}
 
                   {f.status === "error" && (
-                    <p className="text-xs font-body text-[hsl(var(--study-rose))]">Upload failed — please try again</p>
+                    <p className="text-xs font-body text-[hsl(var(--study-rose))]">
+                      {f.url && f.url.startsWith("http") ? "Errore upload" : f.url || "Upload fallito — riprova"}
+                    </p>
                   )}
                 </div>
 
