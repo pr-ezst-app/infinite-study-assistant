@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import Icon from "@/components/ui/icon";
+import func2url from "../../backend/func2url.json";
 
-type Page = "home" | "notes" | "summarize" | "quizzes" | "flashcards" | "progress" | "dashboard";
+type Page = "home" | "notes" | "summarize" | "quizzes" | "flashcards" | "progress" | "dashboard" | "upload";
 
 const NAV_ITEMS: { id: Page; label: string; icon: string }[] = [
   { id: "home", label: "Home", icon: "House" },
@@ -11,6 +12,7 @@ const NAV_ITEMS: { id: Page; label: string; icon: string }[] = [
   { id: "quizzes", label: "Quizzes", icon: "CircleHelp" },
   { id: "flashcards", label: "Flashcards", icon: "Layers" },
   { id: "progress", label: "Progress", icon: "TrendingUp" },
+  { id: "upload", label: "Upload", icon: "Upload" },
 ];
 
 export default function Index() {
@@ -86,6 +88,7 @@ export default function Index() {
         {activePage === "quizzes" && <QuizzesPage />}
         {activePage === "flashcards" && <FlashcardsPage />}
         {activePage === "progress" && <ProgressPage />}
+        {activePage === "upload" && <UploadPage />}
       </main>
     </div>
   );
@@ -755,6 +758,245 @@ function ProgressPage() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ─────────────────── UPLOAD ─────────────────── */
+type UploadedFile = {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  url: string;
+  status: "uploading" | "done" | "error";
+  progress: number;
+};
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileIcon(type: string) {
+  if (type.includes("pdf")) return "FileText";
+  if (type.includes("word") || type.includes("docx") || type.includes("doc")) return "FileType";
+  return "File";
+}
+
+function UploadPage() {
+  const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const UPLOAD_URL = func2url["upload-file"];
+  const ACCEPTED = ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+  const uploadFile = useCallback(async (file: File) => {
+    const id = crypto.randomUUID();
+    setFiles((prev) => [
+      { id, name: file.name, size: file.size, type: file.type, url: "", status: "uploading", progress: 0 },
+      ...prev,
+    ]);
+
+    // Simulate progress ticks while reading
+    const tick = setInterval(() => {
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === id && f.status === "uploading" && f.progress < 85
+            ? { ...f, progress: f.progress + Math.random() * 18 }
+            : f
+        )
+      );
+    }, 300);
+
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch(UPLOAD_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file: base64, name: file.name, type: file.type }),
+      });
+
+      clearInterval(tick);
+      const data = await res.json();
+
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === id ? { ...f, url: data.url, status: "done", progress: 100 } : f
+        )
+      );
+    } catch {
+      clearInterval(tick);
+      setFiles((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, status: "error", progress: 0 } : f))
+      );
+    }
+  }, [UPLOAD_URL]);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragging(false);
+      Array.from(e.dataTransfer.files).forEach(uploadFile);
+    },
+    [uploadFile]
+  );
+
+  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    Array.from(e.target.files || []).forEach(uploadFile);
+    e.target.value = "";
+  };
+
+  const removeFile = (id: string) => setFiles((prev) => prev.filter((f) => f.id !== id));
+
+  return (
+    <div className="p-8 max-w-3xl mx-auto animate-fade-in">
+      <div className="mb-8">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon name="Upload" size={20} className="text-[hsl(var(--study-green))]" />
+          <h1 className="font-display text-4xl text-[hsl(var(--foreground))]">Upload</h1>
+        </div>
+        <p className="text-sm text-[hsl(var(--muted-foreground))] font-body">
+          Upload PDF or Word documents — no size limit. AI will process them automatically.
+        </p>
+      </div>
+
+      {/* Drop zone */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        onClick={() => inputRef.current?.click()}
+        className={`relative mb-8 flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed py-16 px-8 cursor-pointer transition-all duration-200 ${
+          dragging
+            ? "border-[hsl(var(--study-green))] bg-[hsl(var(--study-green-light))]"
+            : "border-[hsl(var(--border))] bg-white hover:border-[hsl(var(--study-green))] hover:bg-[hsl(var(--study-green-light))]"
+        }`}
+      >
+        <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors ${dragging ? "bg-[hsl(var(--study-green))]" : "bg-[hsl(var(--secondary))]"}`}>
+          <Icon
+            name="UploadCloud"
+            size={30}
+            className={dragging ? "text-white" : "text-[hsl(var(--muted-foreground))]"}
+          />
+        </div>
+        <div className="text-center">
+          <p className="font-display text-xl text-[hsl(var(--foreground))] mb-1">
+            {dragging ? "Drop to upload" : "Drag & drop your files here"}
+          </p>
+          <p className="text-sm text-[hsl(var(--muted-foreground))] font-body">
+            or <span className="text-[hsl(152,50%,38%)] font-medium underline underline-offset-2">browse files</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5 text-xs font-body text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-3 py-1.5 rounded-lg">
+            <Icon name="FileText" size={12} /> PDF
+          </span>
+          <span className="flex items-center gap-1.5 text-xs font-body text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-3 py-1.5 rounded-lg">
+            <Icon name="FileType" size={12} /> Word (.doc, .docx)
+          </span>
+          <span className="flex items-center gap-1.5 text-xs font-body text-[hsl(var(--muted-foreground))] bg-[hsl(var(--secondary))] px-3 py-1.5 rounded-lg">
+            <Icon name="Infinity" size={12} /> No size limit
+          </span>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept={ACCEPTED}
+          onChange={handleInput}
+          className="hidden"
+        />
+      </div>
+
+      {/* File list */}
+      {files.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-display text-xl text-[hsl(var(--foreground))]">Uploaded files</h2>
+            <span className="text-xs font-body text-[hsl(var(--muted-foreground))]">{files.length} file{files.length !== 1 ? "s" : ""}</span>
+          </div>
+          <div className="space-y-3 stagger">
+            {files.map((f) => (
+              <div
+                key={f.id}
+                className="animate-fade-in flex items-center gap-4 p-4 rounded-2xl border border-[hsl(var(--border))] bg-white"
+              >
+                {/* Icon */}
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                  f.status === "error" ? "bg-[hsl(var(--study-rose-light))]" : "bg-[hsl(var(--study-green-light))]"
+                }`}>
+                  <Icon
+                    name={f.status === "error" ? "AlertCircle" : fileIcon(f.type)}
+                    size={18}
+                    className={f.status === "error" ? "text-[hsl(var(--study-rose))]" : "text-[hsl(152,50%,38%)]"}
+                  />
+                </div>
+
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-sm font-medium font-body text-[hsl(var(--foreground))] truncate pr-4">{f.name}</p>
+                    <span className="text-xs font-body text-[hsl(var(--muted-foreground))] flex-shrink-0">{formatBytes(f.size)}</span>
+                  </div>
+
+                  {f.status === "uploading" && (
+                    <div>
+                      <div className="h-1.5 rounded-full bg-[hsl(var(--secondary))] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[hsl(var(--study-green))] transition-all duration-300"
+                          style={{ width: `${Math.min(f.progress, 95)}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] font-body text-[hsl(var(--muted-foreground))] mt-1">Uploading…</p>
+                    </div>
+                  )}
+
+                  {f.status === "done" && (
+                    <div className="flex items-center gap-2">
+                      <Icon name="CheckCircle" size={12} className="text-[hsl(var(--study-green))] flex-shrink-0" />
+                      <a
+                        href={f.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-body text-[hsl(152,50%,38%)] hover:underline truncate"
+                      >
+                        View file ↗
+                      </a>
+                    </div>
+                  )}
+
+                  {f.status === "error" && (
+                    <p className="text-xs font-body text-[hsl(var(--study-rose))]">Upload failed — please try again</p>
+                  )}
+                </div>
+
+                {/* Remove */}
+                <button
+                  onClick={() => removeFile(f.id)}
+                  className="flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--secondary))] hover:text-[hsl(var(--foreground))] transition-colors"
+                >
+                  <Icon name="X" size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {files.length === 0 && (
+        <div className="text-center py-8">
+          <p className="text-sm font-body text-[hsl(var(--muted-foreground))]">No files uploaded yet</p>
+        </div>
+      )}
     </div>
   );
 }
