@@ -357,21 +357,46 @@ function NotesPage() {
 }
 
 /* ─────────────────── SUMMARIZE ─────────────────── */
+function renderMarkdown(text: string): string {
+  return text
+    .replace(/^## (.+)$/gm, '<h2 class="font-display text-xl text-[hsl(var(--foreground))] mt-7 mb-3 pb-1 border-b border-[hsl(var(--border))]">$1</h2>')
+    .replace(/^### (.+)$/gm, '<h3 class="font-display text-base text-[hsl(var(--foreground))] mt-5 mb-2">$1</h3>')
+    .replace(/^> Professor's Note: (.+)$/gm, '<div class="my-3 flex gap-2 p-3 rounded-xl bg-[hsl(var(--study-green-light))] border border-[hsl(var(--study-green))]"><span class="text-[hsl(152,50%,38%)] text-xs font-body font-semibold flex-shrink-0 mt-0.5">👨‍🏫 Prof:</span><span class="text-xs font-body text-[hsl(152,40%,30%)] leading-relaxed">$1</span></div>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-[hsl(var(--foreground))]">$1</strong>')
+    .replace(/^(\d+)\. (.+)$/gm, '<div class="flex gap-2 my-1"><span class="text-xs font-bold text-[hsl(152,50%,38%)] font-body w-4 flex-shrink-0 mt-0.5">$1.</span><span class="text-sm font-body text-[hsl(var(--foreground))] leading-relaxed">$2</span></div>')
+    .replace(/^[-•] (.+)$/gm, '<div class="flex gap-2 my-1"><span class="text-[hsl(var(--study-green))] flex-shrink-0 mt-1.5 w-1.5 h-1.5 rounded-full bg-[hsl(var(--study-green))] inline-block"></span><span class="text-sm font-body text-[hsl(var(--foreground))] leading-relaxed">$1</span></div>')
+    .replace(/\n\n/g, '<div class="h-2"></div>')
+    .replace(/\n/g, '');
+}
+
 function SummarizePage() {
   const [inputText, setInputText] = useState("");
-  const [summarized, setSummarized] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [summary, setSummary] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const exampleSummary = {
-    title: "Cell Division — Key Points",
-    points: [
-      "Mitosis produces 2 identical diploid daughter cells for growth and repair.",
-      "Meiosis produces 4 haploid gametes for sexual reproduction.",
-      "Cell cycle phases: G1, S (DNA synthesis), G2, and M (mitotic) phase.",
-      "Checkpoints prevent damaged or incomplete DNA from being passed on.",
-      "Telomeres shorten with each division, limiting cell replication cycles.",
-    ],
-    flashcards: 8,
-    quiz: 5,
+  const SUMMARIZE_URL = func2url["summarize-ai"];
+
+  const handleSummarize = async () => {
+    if (!inputText.trim()) return;
+    setLoading(true);
+    setError("");
+    setSummary("");
+    try {
+      const res = await fetch(SUMMARIZE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: inputText, subject, language: "it" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error");
+      setSummary(data.summary);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -381,59 +406,121 @@ function SummarizePage() {
           <Icon name="Sparkles" size={20} className="text-[hsl(var(--study-green))]" />
           <h1 className="font-display text-4xl text-[hsl(var(--foreground))]">Summarize</h1>
         </div>
-        <p className="text-sm text-[hsl(var(--muted-foreground))] font-body">Paste any text and AI will extract the key ideas.</p>
+        <p className="text-sm text-[hsl(var(--muted-foreground))] font-body">
+          L'AI si comporta come un professore universitario e crea un riassunto dettagliato per prepararti all'esame.
+        </p>
       </div>
 
-      {!summarized ? (
+      {!summary ? (
         <div>
+          {/* Subject hint */}
+          <div className="mb-3">
+            <label className="text-xs font-body font-medium text-[hsl(var(--muted-foreground))] mb-1.5 block uppercase tracking-wider">
+              Materia (opzionale)
+            </label>
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="es. Biochimica, Diritto privato, Storia moderna…"
+              className="w-full px-4 py-2.5 rounded-xl border border-[hsl(var(--border))] text-sm font-body bg-white focus:outline-none focus:ring-2 focus:ring-[hsl(var(--study-green))] focus:border-transparent placeholder:text-[hsl(var(--muted-foreground))] text-[hsl(var(--foreground))]"
+            />
+          </div>
+
+          {/* Text input */}
           <textarea
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Paste your text, lecture notes, or article here..."
+            placeholder="Incolla qui il testo del libro, le slide, gli appunti della lezione…"
             className="w-full h-64 p-4 rounded-2xl border border-[hsl(var(--border))] text-sm font-body leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-[hsl(var(--study-green))] focus:border-transparent bg-white placeholder:text-[hsl(var(--muted-foreground))] text-[hsl(var(--foreground))]"
           />
+
+          {error && (
+            <div className="mt-3 flex items-center gap-2 text-sm text-[hsl(var(--study-rose))] font-body">
+              <Icon name="AlertCircle" size={14} />
+              {error}
+            </div>
+          )}
+
           <div className="mt-4 flex items-center justify-between">
             <span className="text-xs text-[hsl(var(--muted-foreground))] font-body">
-              {inputText.length > 0 ? `${inputText.split(" ").filter(Boolean).length} words` : "Supports up to 10,000 words"}
+              {inputText.length > 0
+                ? `${inputText.split(" ").filter(Boolean).length} parole`
+                : "Fino a 10.000 parole"}
             </span>
             <button
-              onClick={() => setSummarized(true)}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[hsl(var(--study-green))] text-white text-sm font-medium font-body hover:opacity-90 transition-opacity"
+              onClick={handleSummarize}
+              disabled={loading || !inputText.trim()}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[hsl(var(--study-green))] text-white text-sm font-medium font-body hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Icon name="Sparkles" size={14} />
-              Summarize with AI
+              {loading ? (
+                <>
+                  <Icon name="Loader" size={14} className="animate-spin" />
+                  Il professore sta studiando…
+                </>
+              ) : (
+                <>
+                  <Icon name="GraduationCap" size={14} />
+                  Riassumi da professore
+                </>
+              )}
             </button>
+          </div>
+
+          {/* Professor persona hint */}
+          <div className="mt-5 p-4 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] flex items-start gap-3">
+            <span className="text-2xl flex-shrink-0">👨‍🏫</span>
+            <div>
+              <p className="text-xs font-medium font-body text-[hsl(var(--foreground))] mb-0.5">Come funziona</p>
+              <p className="text-xs font-body text-[hsl(var(--muted-foreground))] leading-relaxed">
+                L'AI si mette nei panni di un <strong className="text-[hsl(var(--foreground))]">professore universitario esperto</strong> della materia.
+                Crea un riassunto strutturato con concetti chiave, definizioni, esempi, note d'esame e i punti più importanti da ricordare.
+              </p>
+            </div>
           </div>
         </div>
       ) : (
         <div className="animate-fade-in">
-          <div className="p-6 rounded-2xl border border-[hsl(var(--border))] bg-white mb-4">
-            <h2 className="font-display text-2xl text-[hsl(var(--foreground))] mb-4">{exampleSummary.title}</h2>
-            <ul className="space-y-3">
-              {exampleSummary.points.map((point, i) => (
-                <li key={i} className="flex items-start gap-3">
-                  <div className="w-5 h-5 rounded-full bg-[hsl(var(--study-green-light))] flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <span className="text-[9px] font-bold text-[hsl(152,50%,35%)]">{i + 1}</span>
-                  </div>
-                  <p className="text-sm font-body text-[hsl(var(--foreground))] leading-relaxed">{point}</p>
-                </li>
-              ))}
-            </ul>
+          {/* Professor badge */}
+          <div className="flex items-center gap-3 mb-5 p-3 rounded-2xl bg-[hsl(var(--study-green-light))] border border-[hsl(var(--study-green))]">
+            <span className="text-2xl">👨‍🏫</span>
+            <div>
+              <p className="text-xs font-medium font-body text-[hsl(152,50%,30%)]">
+                Riassunto del Professore{subject ? ` di ${subject}` : ""}
+              </p>
+              <p className="text-[10px] font-body text-[hsl(152,45%,40%)]">
+                Dettagliato per preparazione all'esame · generato da AI
+              </p>
+            </div>
+            <button
+              onClick={() => navigator.clipboard.writeText(summary)}
+              className="ml-auto flex items-center gap-1.5 text-xs font-body font-medium text-[hsl(152,50%,35%)] hover:text-[hsl(152,50%,28%)] transition-colors px-2 py-1 rounded-lg hover:bg-white/60"
+            >
+              <Icon name="Copy" size={12} />
+              Copia
+            </button>
           </div>
+
+          {/* Summary content */}
+          <div
+            className="p-6 rounded-2xl border border-[hsl(var(--border))] bg-white mb-4 overflow-hidden"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(summary) }}
+          />
+
+          {/* Actions */}
           <div className="flex items-center gap-3">
             <button className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[hsl(var(--border))] text-sm font-body font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))] transition-colors">
               <Icon name="Layers" size={14} />
-              Create {exampleSummary.flashcards} Flashcards
+              Crea Flashcard
             </button>
             <button className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[hsl(var(--border))] text-sm font-body font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--secondary))] transition-colors">
               <Icon name="CircleHelp" size={14} />
-              Make {exampleSummary.quiz}-question Quiz
+              Genera Quiz
             </button>
             <button
-              onClick={() => setSummarized(false)}
+              onClick={() => { setSummary(""); setError(""); }}
               className="ml-auto text-xs font-body text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] transition-colors"
             >
-              ← New summary
+              ← Nuovo riassunto
             </button>
           </div>
         </div>
